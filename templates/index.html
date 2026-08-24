@@ -11,6 +11,7 @@
             --text-color: #f8fafc;
             --card-bg: #1e293b;
             --accent-color: #38bdf8;
+            --success-color: #10b981;
         }
 
         body {
@@ -26,6 +27,16 @@
             justify-content: space-between;
             align-items: center;
             margin-bottom: 20px;
+        }
+
+        .nav-btn {
+            background: var(--card-bg);
+            color: var(--text-color);
+            border: 1px solid var(--accent-color);
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
         }
 
         .movie-grid {
@@ -71,56 +82,102 @@
             font-weight: bold;
             cursor: pointer;
         }
+
+        .download-btn {
+            margin-top: auto;
+            background: var(--success-color);
+            color: #fff;
+            border: none;
+            padding: 8px;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+        }
     </style>
 </head>
 <body>
     <div class="header">
-        <h2>Kinolar Katalogi</h2>
+        <h2 id="page-title">Katalog</h2>
+        <div>
+            <button class="nav-btn" onclick="fetchMovies()">Barchasi</button>
+            <button class="nav-btn" onclick="fetchLibrary()">Kutubxona</button>
+        </div>
     </div>
 
     <div id="movies" class="movie-grid"></div>
 
     <script>
         const tg = window.Telegram.WebApp;
-        tg.expand(); // Mini App'ni to'liq ekranga yoyish
+        tg.expand();
+        const userId = tg.initDataUnsafe?.user?.id || 12345;
 
         async function fetchMovies() {
+            document.getElementById('page-title').innerText = 'Katalog';
             try {
                 const res = await fetch('/api/v1/movies/');
                 const data = await res.json();
-                const container = document.getElementById('movies');
-
-                container.innerHTML = data.map(movie => `
-                    <div class="movie-card">
-                        <img src="${movie.poster_url}" class="movie-poster" alt="${movie.title}">
-                        <div class="movie-info">
-                            <h3 class="movie-title">${movie.title}</h3>
-                            <button class="buy-btn" onclick="buyMovie('${movie.slug}')">
-                                ${movie.current_price} $
-                            </button>
-                        </div>
-                    </div>
-                `).join('');
+                renderMovies(data, 'buy');
             } catch (err) {
                 console.error("Xatolik:", err);
             }
         }
 
-        async function buyMovie(slug) {
-            const userId = tg.initDataUnsafe?.user?.id;
-            if(!userId) {
-                tg.showAlert("Telegram foydalanuvchi id topilmadi!");
+        async function fetchLibrary() {
+            document.getElementById('page-title').innerText = 'Kutubxonam';
+            try {
+                const res = await fetch(`/api/v1/movies/my_library/?telegram_id=${userId}`);
+                const data = await res.json();
+                renderMovies(data, 'download');
+            } catch (err) {
+                console.error("Xatolik:", err);
+            }
+        }
+
+        function renderMovies(movies, actionType) {
+            const container = document.getElementById('movies');
+            if (!movies || movies.length === 0) {
+                container.innerHTML = actionType === 'download' 
+                    ? '<p>Kutubxonangiz hozircha bo\'sh.</p>' 
+                    : '<p>Kinolar topilmadi.</p>';
                 return;
             }
 
+            container.innerHTML = movies.map(movie => {
+                const btn = actionType === 'buy'
+                    ? `<button class="buy-btn" onclick="buyMovie('${movie.slug}')">${movie.current_price} $ - Sotib olish</button>`
+                    : `<button class="download-btn" onclick="downloadMovie('${movie.slug}')">⬇️ Yuklab olish</button>`;
+
+                return `
+                    <div class="movie-card">
+                        <img src="${movie.poster_url}" class="movie-poster" alt="${movie.title}">
+                        <div class="movie-info">
+                            <h3 class="movie-title">${movie.title}</h3>
+                            ${btn}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function buyMovie(slug) {
             const res = await fetch(`/api/v1/movies/${slug}/buy/`, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({ telegram_id: userId })
             });
-
             const result = await res.json();
-            tg.showAlert(result.message);
+            tg.showAlert(result.message || result.error);
+        }
+
+        async function downloadMovie(slug) {
+            tg.showAlert("Video botingizga yuborilmoqda...");
+            const res = await fetch(`/api/v1/movies/${slug}/download/`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ telegram_id: userId })
+            });
+            const result = await res.json();
+            tg.showAlert(result.message || result.error);
         }
 
         fetchMovies();
